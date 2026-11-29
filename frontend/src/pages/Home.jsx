@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
 import SkeletonCard from '../components/SkeletonCard';
 import CountdownBanner from '../components/CountdownBanner';
+import ShoeViewer3D from '../components/ShoeViewer3D';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -316,28 +317,16 @@ function Home({ addToCart, wishlist, toggleWishlist, onQuickView }) {
               }}
             ></div>
 
-            {/* The cinematic floating shoe */}
+            {/* ══ Real Three.js 3D Shoe ══ */}
             <div
-              className={`hero-shoe-turntable${isDragging ? ' dragging' : ''}`}
+              className={`hero-shoe-turntable hero-shoe-canvas${isDragging ? ' dragging' : ''}`}
               onMouseDown={handleShoeMouseDown}
-              style={{
-                transform: `perspective(1200px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateY(${floatY}px) scale(${scaleEffect})`,
-                cursor: isDragging ? 'grabbing' : 'grab',
-              }}
+              style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
             >
-              <img
-                src="https://pngimg.com/d/running_shoes_PNG5816.png"
-                alt="Featured Shoe - Cinematic View"
-                className="hero-shoe-img hero-shoe-3d hero-shoe-fullsize"
-                draggable="false"
-                style={{
-                  filter: `
-                    drop-shadow(${Math.sin((glowAngle * Math.PI) / 180) * -15}px 
-                    ${18 + Math.cos((glowAngle * Math.PI) / 180) * 8}px 
-                    50px rgba(0, 0, 0, 0.55))
-                    drop-shadow(0 0 25px rgba(255, 77, 77, 0.08))
-                  `,
-                }}
+              <ShoeViewer3D
+                rotYRef={rotYRef}
+                floatYRef={{ current: floatY }}
+                isDragging={isDragging}
               />
             </div>
 

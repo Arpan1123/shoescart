@@ -21,3 +21,9 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+
+# SQLite (legacy local dev)
+*.db
+
+# Vercel
+.vercel/

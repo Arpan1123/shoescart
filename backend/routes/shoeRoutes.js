@@ -1,72 +1,68 @@
 const express = require("express");
 const router = express.Router();
-const pool = require("../db");
+const Shoe = require("../models/Shoe");
+
+// Helper to format shoe for frontend (camelCase)
+const formatShoe = (shoe) => ({
+  id: shoe._id,
+  name: shoe.name,
+  brand: shoe.brand,
+  price: shoe.price,
+  originalPrice: shoe.originalPrice,
+  image: shoe.image,
+  images: shoe.images,
+  category: shoe.category,
+  gender: shoe.gender,
+  rating: shoe.rating,
+  reviews: shoe.reviews,
+  description: shoe.description,
+  sizes: shoe.sizes,
+  colors: shoe.colors,
+  inStock: shoe.inStock,
+  featured: shoe.featured,
+  tag: shoe.tag,
+});
 
 // GET all shoes (with filters)
 router.get("/", async (req, res) => {
   try {
     const { category, brand, gender, minPrice, maxPrice, search, sort } = req.query;
-    
-    let query = "SELECT * FROM shoes WHERE 1=1";
-    const params = [];
-    let paramIndex = 1;
+    const filter = {};
 
-    if (category) {
-      query += ` AND LOWER(category) = LOWER($${paramIndex++})`;
-      params.push(category);
-    }
-    if (brand) {
-      query += ` AND LOWER(brand) = LOWER($${paramIndex++})`;
-      params.push(brand);
-    }
-    if (gender) {
-      query += ` AND (LOWER(gender) = LOWER($${paramIndex++}) OR gender = 'Unisex')`;
-      params.push(gender);
-    }
-    if (minPrice) {
-      query += ` AND price >= $${paramIndex++}`;
-      params.push(Number(minPrice));
-    }
-    if (maxPrice) {
-      query += ` AND price <= $${paramIndex++}`;
-      params.push(Number(maxPrice));
+    if (category) filter.category = new RegExp(`^${category}$`, "i");
+    if (brand) filter.brand = new RegExp(`^${brand}$`, "i");
+    if (gender) filter.$or = [
+      { gender: new RegExp(`^${gender}$`, "i") },
+      { gender: "Unisex" },
+    ];
+    if (minPrice || maxPrice) {
+      filter.price = {};
+      if (minPrice) filter.price.$gte = Number(minPrice);
+      if (maxPrice) filter.price.$lte = Number(maxPrice);
     }
     if (search) {
-      query += ` AND (LOWER(name) LIKE $${paramIndex} OR LOWER(brand) LIKE $${paramIndex})`;
-      params.push(`%${search.toLowerCase()}%`);
-      paramIndex++;
+      const regex = new RegExp(search, "i");
+      // Merge with existing $or or create new
+      const searchOr = [{ name: regex }, { brand: regex }];
+      if (filter.$or) {
+        // Both gender and search filters — use $and
+        filter.$and = [{ $or: filter.$or }, { $or: searchOr }];
+        delete filter.$or;
+      } else {
+        filter.$or = searchOr;
+      }
     }
 
+    let query = Shoe.find(filter);
+
     // Sorting
-    if (sort === "price_asc") query += " ORDER BY price ASC";
-    else if (sort === "price_desc") query += " ORDER BY price DESC";
-    else if (sort === "rating") query += " ORDER BY rating DESC";
-    else if (sort === "newest") query += " ORDER BY id DESC";
+    if (sort === "price_asc") query = query.sort({ price: 1 });
+    else if (sort === "price_desc") query = query.sort({ price: -1 });
+    else if (sort === "rating") query = query.sort({ rating: -1 });
+    else if (sort === "newest") query = query.sort({ _id: -1 });
 
-    const result = await pool.query(query, params);
-
-    // Map column names to match frontend expectations (snake_case → camelCase)
-    const shoes = result.rows.map(row => ({
-      id: row.id,
-      name: row.name,
-      brand: row.brand,
-      price: parseFloat(row.price),
-      originalPrice: parseFloat(row.original_price),
-      image: row.image,
-      images: row.images,
-      category: row.category,
-      gender: row.gender,
-      rating: parseFloat(row.rating),
-      reviews: row.reviews,
-      description: row.description,
-      sizes: row.sizes,
-      colors: row.colors,
-      inStock: row.in_stock,
-      featured: row.featured,
-      tag: row.tag,
-    }));
-
-    res.json({ count: shoes.length, shoes });
+    const shoes = await query;
+    res.json({ count: shoes.length, shoes: shoes.map(formatShoe) });
   } catch (err) {
     console.error("Error fetching shoes:", err.message);
     res.status(500).json({ message: "Server error", error: err.message });
@@ -76,27 +72,8 @@ router.get("/", async (req, res) => {
 // GET featured shoes
 router.get("/featured", async (req, res) => {
   try {
-    const result = await pool.query("SELECT * FROM shoes WHERE featured = true");
-    const shoes = result.rows.map(row => ({
-      id: row.id,
-      name: row.name,
-      brand: row.brand,
-      price: parseFloat(row.price),
-      originalPrice: parseFloat(row.original_price),
-      image: row.image,
-      images: row.images,
-      category: row.category,
-      gender: row.gender,
-      rating: parseFloat(row.rating),
-      reviews: row.reviews,
-      description: row.description,
-      sizes: row.sizes,
-      colors: row.colors,
-      inStock: row.in_stock,
-      featured: row.featured,
-      tag: row.tag,
-    }));
-    res.json({ count: shoes.length, shoes });
+    const shoes = await Shoe.find({ featured: true });
+    res.json({ count: shoes.length, shoes: shoes.map(formatShoe) });
   } catch (err) {
     console.error("Error fetching featured shoes:", err.message);
     res.status(500).json({ message: "Server error", error: err.message });
@@ -106,28 +83,9 @@ router.get("/featured", async (req, res) => {
 // GET shoe by ID
 router.get("/:id", async (req, res) => {
   try {
-    const result = await pool.query("SELECT * FROM shoes WHERE id = $1", [req.params.id]);
-    if (result.rows.length === 0) return res.status(404).json({ message: "Shoe not found" });
-    const row = result.rows[0];
-    res.json({
-      id: row.id,
-      name: row.name,
-      brand: row.brand,
-      price: parseFloat(row.price),
-      originalPrice: parseFloat(row.original_price),
-      image: row.image,
-      images: row.images,
-      category: row.category,
-      gender: row.gender,
-      rating: parseFloat(row.rating),
-      reviews: row.reviews,
-      description: row.description,
-      sizes: row.sizes,
-      colors: row.colors,
-      inStock: row.in_stock,
-      featured: row.featured,
-      tag: row.tag,
-    });
+    const shoe = await Shoe.findById(req.params.id);
+    if (!shoe) return res.status(404).json({ message: "Shoe not found" });
+    res.json(formatShoe(shoe));
   } catch (err) {
     console.error("Error fetching shoe:", err.message);
     res.status(500).json({ message: "Server error", error: err.message });
@@ -137,8 +95,8 @@ router.get("/:id", async (req, res) => {
 // GET unique brands
 router.get("/filters/brands", async (req, res) => {
   try {
-    const result = await pool.query("SELECT DISTINCT brand FROM shoes ORDER BY brand");
-    res.json(result.rows.map(r => r.brand));
+    const brands = await Shoe.distinct("brand");
+    res.json(brands.sort());
   } catch (err) {
     console.error("Error fetching brands:", err.message);
     res.status(500).json({ message: "Server error", error: err.message });
@@ -148,8 +106,8 @@ router.get("/filters/brands", async (req, res) => {
 // GET unique categories
 router.get("/filters/categories", async (req, res) => {
   try {
-    const result = await pool.query("SELECT DISTINCT category FROM shoes ORDER BY category");
-    res.json(result.rows.map(r => r.category));
+    const categories = await Shoe.distinct("category");
+    res.json(categories.sort());
   } catch (err) {
     console.error("Error fetching categories:", err.message);
     res.status(500).json({ message: "Server error", error: err.message });

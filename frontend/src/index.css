@@ -4133,6 +4133,16 @@ input, select {
   transition: none;
 }
 
+/* Three.js canvas wrapper — no CSS transform needed, WebGL handles it internally */
+.hero-shoe-turntable.hero-shoe-canvas {
+  width: 480px;
+  height: 480px;
+  transform: none !important;
+  transition: none !important;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
 /* Shoe image 3D base */
 .hero-shoe-3d {
   will-change: filter;

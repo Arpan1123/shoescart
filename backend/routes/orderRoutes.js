@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
-const pool = require("../db");
+const Order = require("../models/Order");
+const CartItem = require("../models/CartItem");
 const auth = require("../middleware/auth");
 
 // POST /api/orders — Place a new order (protected)
@@ -12,57 +13,47 @@ router.post("/", auth, async (req, res) => {
     if (!items || items.length === 0) {
       return res.status(400).json({ message: "Order must have at least one item." });
     }
-
     if (!shippingAddress) {
       return res.status(400).json({ message: "Shipping address is required." });
     }
 
-    // Calculate total
     const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-    // Create the order
-    const orderResult = await pool.query(
-      `INSERT INTO orders (user_id, total, shipping_address, status)
-       VALUES ($1, $2, $3, $4)
-       RETURNING *`,
-      [userId, Math.round(total * 100) / 100, shippingAddress, "confirmed"]
-    );
+    const order = await Order.create({
+      userId,
+      total: Math.round(total * 100) / 100,
+      shippingAddress,
+      status: "confirmed",
+      items: items.map((item) => ({
+        shoeId: item.id,
+        name: item.name,
+        brand: item.brand,
+        price: item.price,
+        size: item.size,
+        color: item.color,
+        quantity: item.quantity,
+        image: item.image,
+      })),
+    });
 
-    const order = orderResult.rows[0];
-
-    // Insert order items
-    for (const item of items) {
-      await pool.query(
-        `INSERT INTO order_items (order_id, shoe_id, name, brand, price, size, color, quantity, image)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [order.id, item.id, item.name, item.brand, item.price, item.size, item.color, item.quantity, item.image]
-      );
-    }
-
-    // Clear the user's cart after placing the order
-    await pool.query("DELETE FROM cart_items");
-
-    // Fetch the complete order with items
-    const orderItems = await pool.query(
-      "SELECT * FROM order_items WHERE order_id = $1",
-      [order.id]
-    );
+    // Clear cart
+    await CartItem.deleteMany({});
 
     res.status(201).json({
       message: "Order placed successfully!",
       order: {
-        id: order.id,
-        userId: order.user_id,
-        total: parseFloat(order.total),
+        id: order._id,
+        userId: order.userId,
+        total: order.total,
         status: order.status,
-        shippingAddress: order.shipping_address,
-        createdAt: order.created_at,
-        items: orderItems.rows.map(item => ({
-          id: item.id,
-          shoeId: item.shoe_id,
+        shippingAddress: order.shippingAddress,
+        createdAt: order.createdAt,
+        items: order.items.map((item) => ({
+          id: item._id,
+          shoeId: item.shoeId,
           name: item.name,
           brand: item.brand,
-          price: parseFloat(item.price),
+          price: item.price,
           size: item.size,
           color: item.color,
           quantity: item.quantity,
@@ -76,84 +67,59 @@ router.post("/", auth, async (req, res) => {
   }
 });
 
-// GET /api/orders — Get all orders for the logged-in user (protected)
+// GET /api/orders — Get all orders for logged-in user (protected)
 router.get("/", auth, async (req, res) => {
   try {
-    const userId = req.user.id;
+    const orders = await Order.find({ userId: req.user.id }).sort({ createdAt: -1 });
 
-    const ordersResult = await pool.query(
-      "SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC",
-      [userId]
-    );
-
-    const orders = [];
-
-    for (const order of ordersResult.rows) {
-      const itemsResult = await pool.query(
-        "SELECT * FROM order_items WHERE order_id = $1",
-        [order.id]
-      );
-
-      orders.push({
-        id: order.id,
-        total: parseFloat(order.total),
+    res.json({
+      count: orders.length,
+      orders: orders.map((order) => ({
+        id: order._id,
+        total: order.total,
         status: order.status,
-        shippingAddress: order.shipping_address,
-        createdAt: order.created_at,
-        items: itemsResult.rows.map(item => ({
-          id: item.id,
-          shoeId: item.shoe_id,
+        shippingAddress: order.shippingAddress,
+        createdAt: order.createdAt,
+        items: order.items.map((item) => ({
+          id: item._id,
+          shoeId: item.shoeId,
           name: item.name,
           brand: item.brand,
-          price: parseFloat(item.price),
+          price: item.price,
           size: item.size,
           color: item.color,
           quantity: item.quantity,
           image: item.image,
         })),
-      });
-    }
-
-    res.json({ count: orders.length, orders });
+      })),
+    });
   } catch (err) {
     console.error("Fetch orders error:", err.message);
     res.status(500).json({ message: "Server error while fetching orders." });
   }
 });
 
-// GET /api/orders/:id — Get a specific order by ID (protected)
+// GET /api/orders/:id — Get a specific order (protected)
 router.get("/:id", auth, async (req, res) => {
   try {
-    const userId = req.user.id;
+    const order = await Order.findOne({ _id: req.params.id, userId: req.user.id });
 
-    const orderResult = await pool.query(
-      "SELECT * FROM orders WHERE id = $1 AND user_id = $2",
-      [req.params.id, userId]
-    );
-
-    if (orderResult.rows.length === 0) {
+    if (!order) {
       return res.status(404).json({ message: "Order not found." });
     }
 
-    const order = orderResult.rows[0];
-
-    const itemsResult = await pool.query(
-      "SELECT * FROM order_items WHERE order_id = $1",
-      [order.id]
-    );
-
     res.json({
-      id: order.id,
-      total: parseFloat(order.total),
+      id: order._id,
+      total: order.total,
       status: order.status,
-      shippingAddress: order.shipping_address,
-      createdAt: order.created_at,
-      items: itemsResult.rows.map(item => ({
-        id: item.id,
-        shoeId: item.shoe_id,
+      shippingAddress: order.shippingAddress,
+      createdAt: order.createdAt,
+      items: order.items.map((item) => ({
+        id: item._id,
+        shoeId: item.shoeId,
         name: item.name,
         brand: item.brand,
-        price: parseFloat(item.price),
+        price: item.price,
         size: item.size,
         color: item.color,
         quantity: item.quantity,
